@@ -17,21 +17,22 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
-from batches import BatchExports, BatchRequest
+from batches import BatchExports, BatchRequest, BatchRetry
 from importing import import_entries
 from renderer import Entry, VoiceUnavailableError, render
 
 STATIC = Path(__file__).with_name("static")
 MAX_REQUEST = 3 * 1024 * 1024
 MAX_UPLOAD = 1024 * 1024
-RENDER_SLOT = BoundedSemaphore()
+RENDER_WORKERS = min(4, max(2, (os.cpu_count() or 2) // 2))
+RENDER_SLOTS = BoundedSemaphore(RENDER_WORKERS)
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app):
     directory = Path(os.environ.get("STUDIO_DATA_DIR", ".studio-data"))
-    batch_exports = BatchExports(directory, RENDER_SLOT)
+    batch_exports = BatchExports(directory, RENDER_SLOTS, RENDER_WORKERS)
     batch_exports.start()
     app.state.batch_exports = batch_exports
     try:
@@ -95,8 +96,8 @@ def import_files(words: UploadFile = File(), sentences: UploadFile = File()):
 
 @app.post("/api/render")
 def render_entry(entry: Entry):
-    if not RENDER_SLOT.acquire(blocking=False):
-        raise HTTPException(429, "Another video is rendering. Try again in a moment.")
+    if not RENDER_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "All render slots are busy. Try again in a moment.")
     directory = None
     try:
         directory = Path(tempfile.mkdtemp(prefix="arshams-export-"))
@@ -113,7 +114,7 @@ def render_entry(entry: Entry):
         logger.exception("Vocabulary render failed")
         raise HTTPException(500, "Export failed. Check that FFmpeg and the German voice are installed.") from error
     finally:
-        RENDER_SLOT.release()
+        RENDER_SLOTS.release()
     return FileResponse(
         bundle, media_type="application/zip", filename="vocabulary.zip",
         background=BackgroundTask(shutil.rmtree, directory, ignore_errors=True),
@@ -135,9 +136,9 @@ def batch_status(identifier: UUID, request: Request):
 
 
 @app.post("/api/batches/{identifier}/retry", status_code=202)
-def retry_batch(identifier: UUID, request: Request):
+def retry_batch(identifier: UUID, request: Request, payload: BatchRetry | None = None):
     try:
-        return request.app.state.batch_exports.retry(identifier)
+        return request.app.state.batch_exports.retry(identifier, offline=payload.offline if payload else False)
     except FileNotFoundError as error:
         raise HTTPException(404, "Batch not found.") from error
     except ValueError as error:

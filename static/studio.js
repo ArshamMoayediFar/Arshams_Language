@@ -3,14 +3,16 @@
 const form = document.querySelector("#editor-form");
 const importForm = document.querySelector("#import-form");
 const renderButton = document.querySelector("#render");
+const renderLabel = document.querySelector("#render-label");
+const renderSingle = document.querySelector("#render-single");
 const download = document.querySelector("#download");
 const exampleTemplate = document.querySelector("#example-template");
 const examples = document.querySelector("#examples");
 const slideButtons = [...document.querySelectorAll("[data-slide]")];
 const imported = document.querySelector("#imported");
 const batchPanel = document.querySelector("#batch-panel");
-const startBatch = document.querySelector("#start-batch");
 const retryBatch = document.querySelector("#retry-batch");
+const offlineBatch = document.querySelector("#offline-batch");
 const batchProgress = document.querySelector("#batch-progress");
 const batchFailures = document.querySelector("#batch-failures");
 const batchDownload = document.querySelector("#batch-download");
@@ -117,10 +119,12 @@ function showBatch(batch) {
   batchActive = ["queued", "rendering", "packaging"].includes(batch.status);
   localStorage.setItem(batchStorage, batchId);
   batchPanel.hidden = false;
-  startBatch.disabled = batchActive;
+  if (importedEntries.length) renderButton.disabled = batchActive;
   retryBatch.disabled = false;
   retryBatch.hidden = !batch.can_retry;
   retryBatch.textContent = batch.status === "paused" ? "Resume batch" : "Retry failed videos";
+  offlineBatch.disabled = false;
+  offlineBatch.hidden = !batch.can_use_offline;
   batchProgress.hidden = false;
   batchProgress.max = batch.total;
   batchProgress.value = batch.done + batch.failures.length;
@@ -132,8 +136,11 @@ function showBatch(batch) {
   }
   batchDownload.hidden = !batch.download_ready;
   batchDownload.href = `/api/batches/${batchId}/download`;
-  const detail = batch.message || (batch.current ? `Rendering ${batch.current}…` : {
-    queued: "Waiting to render…", rendering: "Rendering…", packaging: "Packaging the ZIP…",
+  const rendering = batch.active_count > 1 ? `Rendering ${batch.active_count} videos in parallel…` : (
+    batch.current ? `Rendering ${batch.current}…` : "Rendering…"
+  );
+  const detail = batch.message || ({
+    queued: "Waiting to render…", rendering, packaging: "Packaging the ZIP…",
     complete: "Batch finished.", paused: "Batch paused.",
   }[batch.status]);
   setStatus("#batch-status", `${batch.done} of ${batch.total} videos ready. ${detail}`, batch.status === "paused");
@@ -150,7 +157,7 @@ async function pollBatch() {
       localStorage.removeItem(batchStorage);
       batchId = null;
       batchActive = false;
-      startBatch.disabled = false;
+      if (importedEntries.length) renderButton.disabled = false;
       setStatus("#batch-status", "The previous batch is unavailable.", true);
       return;
     }
@@ -163,11 +170,12 @@ async function pollBatch() {
   }
 }
 
-startBatch.addEventListener("click", async () => {
+async function generateBatch() {
   if (!importedEntries.length || batchActive) return;
   const {voice, voice_id, tagline} = currentEntry();
-  startBatch.disabled = true;
+  renderButton.disabled = true;
   retryBatch.disabled = true;
+  offlineBatch.disabled = true;
   setStatus("#batch-status", "Starting batch…");
   try {
     const entries = importedEntries.map((entry) => ({...entry, voice, voice_id, tagline}));
@@ -176,26 +184,32 @@ startBatch.addEventListener("click", async () => {
     }));
     showBatch(await response.json());
   } catch (error) {
-    startBatch.disabled = false;
+    renderButton.disabled = false;
     retryBatch.disabled = false;
+    offlineBatch.disabled = false;
     setStatus("#batch-status", error.message, true);
   }
-});
+}
 
-retryBatch.addEventListener("click", async () => {
+async function resumeBatch(offline) {
   retryBatch.disabled = true;
-  startBatch.disabled = true;
+  offlineBatch.disabled = true;
+  if (importedEntries.length) renderButton.disabled = true;
   try {
     const response = await checked(await fetch(`/api/batches/${batchId}/retry`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({offline}),
     }));
     showBatch(await response.json());
   } catch (error) {
     retryBatch.disabled = false;
-    startBatch.disabled = batchActive;
+    offlineBatch.disabled = false;
+    if (importedEntries.length) renderButton.disabled = batchActive;
     setStatus("#batch-status", error.message, true);
   }
-});
+}
+
+retryBatch.addEventListener("click", () => resumeBatch(false));
+offlineBatch.addEventListener("click", () => resumeBatch(true));
 
 slideButtons.forEach((button) => button.addEventListener("click", () => showSlide(Number(button.dataset.slide))));
 form.addEventListener("input", updatePreview);
@@ -220,9 +234,9 @@ importForm.addEventListener("submit", async (event) => {
     document.querySelector("#imported-picker").hidden = false;
     batchPanel.hidden = false;
     document.querySelector("#batch-help").hidden = false;
-    startBatch.hidden = false;
-    startBatch.disabled = batchActive;
-    startBatch.textContent = `Generate all ${importedEntries.length} videos`;
+    renderButton.disabled = batchActive;
+    renderSingle.hidden = false;
+    renderLabel.textContent = `Generate all ${importedEntries.length} videos`;
     loadEntry(importedEntries[0]);
     setStatus("#import-status", `Imported ${importedEntries.length} ${importedEntries.length === 1 ? "word" : "words"}.`);
   } catch (error) {
@@ -234,12 +248,17 @@ importForm.addEventListener("submit", async (event) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (importedEntries.length && event.submitter !== renderSingle) {
+    await generateBatch();
+    return;
+  }
+  const button = event.submitter === renderSingle ? renderSingle : renderButton;
   const entry = currentEntry();
-  if (!entry.word || entry.examples.some((example) => !example.german)) {
+  if (!form.reportValidity() || !entry.word || entry.examples.some((example) => !example.german)) {
     setStatus("#render-status", "Enter a German word and all three German examples.", true);
     return;
   }
-  renderButton.disabled = true;
+  button.disabled = true;
   download.hidden = true;
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   setStatus("#render-status", "Rendering the video and thumbnail…");
@@ -256,7 +275,7 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     setStatus("#render-status", error.message, true);
   } finally {
-    renderButton.disabled = false;
+    button.disabled = button === renderButton && importedEntries.length > 0 && batchActive;
   }
 });
 

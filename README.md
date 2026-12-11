@@ -25,16 +25,16 @@ Der Morgen ist ruhig. | The morning is quiet.
 Jeden Morgen gehe ich spazieren. | I go for a walk every morning.
 ```
 
-Word number 1 uses the first sentence pack, word number 2 the second, and so on. Select an imported entry to review it and generate a single video. Each import supports up to 250 entries, with a 1 MB limit per input file.
+Word number 1 uses the first sentence pack, word number 2 the second, and so on. After importing, the main button generates the whole list. To export a single entry, select it and click **Generate only this word**. Each import supports up to 250 entries, with a 1 MB limit per input file.
 
 ## Export the whole list
 
 1. Import the workbook and matching sentence packs.
 2. Set the tagline and narration voice to use across the batch.
-3. Click **Generate all … videos**. The app renders the videos in order and shows progress in the editor.
+3. Click **Generate all … videos**. One click queues the full list and starts up to four renders in parallel, depending on the available CPU cores. The editor shows how many videos are rendering and how many are ready.
 4. Click **Download batch ZIP** when the batch finishes. Each numbered folder contains the MP4 and matching JPG. If some entries fail, download the completed videos or retry the failed entries.
 
-You can close the browser while a batch runs. Keep Docker running to continue rendering. If Docker stops, the same named volume in the command above lets the app resume on restart. A speech-service outage pauses the job and shows a **Resume batch** button. Batch files stay in the volume. When running without Docker, they default to `.studio-data/` inside the project, or the directory set by `STUDIO_DATA_DIR`.
+You can close the browser while a batch runs. Keep Docker running to continue rendering. If Docker stops, the same named volume in the command above lets the app resume on restart. If the online voice service keeps failing, choose **Resume batch** to try again or **Finish with Offline German** to render the remaining videos locally. Both choices keep the finished videos. Batch files stay in the volume. When running without Docker, they default to `.studio-data/` inside the project, or the directory set by `STUDIO_DATA_DIR`.
 
 ## Run without Docker
 

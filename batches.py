@@ -5,6 +5,8 @@ import logging
 import re
 import shutil
 import time
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from threading import Event, Lock, Thread
 from uuid import UUID, uuid4
 from zipfile import ZipFile
@@ -22,10 +24,15 @@ class BatchRequest(BaseModel):
     entries: list[Entry] = Field(min_length=1, max_length=MAX_BATCH_ENTRIES)
 
 
+class BatchRetry(BaseModel):
+    offline: bool = False
+
+
 class BatchExports:
-    def __init__(self, directory, render_slot):
+    def __init__(self, directory, render_slots, workers):
         self.directory = directory
-        self.render_slot = render_slot
+        self.render_slots = render_slots
+        self.workers = workers
         self.stop_requested = Event()
         self.retry_lock = Lock()
         self.worker = Thread(target=self.work, name="batch-exports", daemon=True)
@@ -55,7 +62,7 @@ class BatchExports:
         self.path(identifier).mkdir(mode=0o700)
         batch = {
             "id": str(identifier), "created": time.time(), "status": "queued",
-            "message": "", "current": None,
+            "message": "", "current": None, "active_count": 0, "voice_unavailable": False,
             "items": [{"entry": entry.model_dump(), "status": "pending"} for entry in entries],
         }
         try:
@@ -65,15 +72,20 @@ class BatchExports:
             raise
         return self.summary(batch)
 
-    def retry(self, identifier):
+    def retry(self, identifier, *, offline=False):
         with self.retry_lock:
             batch = self.read(identifier)
-            if not self.summary(batch)["can_retry"]:
+            summary = self.summary(batch)
+            if not summary["can_retry"]:
                 raise ValueError("This batch has no items to retry.")
+            if offline and not summary["can_use_offline"]:
+                raise ValueError("Offline resumption is available when the online voice pauses a batch.")
             for item in batch["items"]:
                 if item["status"] == "failed":
                     item["status"] = "pending"
-            batch.update(status="queued", message="", current=None)
+                if offline and item["status"] == "pending" and item["entry"]["voice"]:
+                    item["entry"]["voice_id"] = "offline"
+            batch.update(status="queued", message="", current=None, active_count=0, voice_unavailable=False)
             self.write(batch)
             return self.summary(batch)
 
@@ -88,9 +100,11 @@ class BatchExports:
         status = batch["status"]
         return {
             "id": batch["id"], "status": status, "message": batch["message"],
-            "current": batch["current"], "total": len(items), "done": done,
+            "current": batch["current"], "active_count": batch.get("active_count", 0),
+            "total": len(items), "done": done,
             "failures": failures, "download_ready": status == "complete" and done > 0,
             "can_retry": status == "paused" or (status == "complete" and bool(failures)),
+            "can_use_offline": status == "paused" and batch.get("voice_unavailable", False),
         }
 
     @staticmethod
@@ -108,56 +122,79 @@ class BatchExports:
                             shutil.copyfileobj(contents, member)
         (folder / "export.zip.tmp").replace(folder / "export.zip")
 
+    def render_item(self, entry, clip):
+        while not self.stop_requested.is_set():
+            if self.render_slots.acquire(timeout=0.25):
+                break
+        else:
+            return False
+
+        partial = clip.with_suffix(".zip.tmp")
+        try:
+            render(entry, partial)
+            partial.replace(clip)
+            return True
+        finally:
+            self.render_slots.release()
+            partial.unlink(missing_ok=True)
+
     def process(self, batch):
         folder = self.path(batch["id"])
+        pending = deque()
         for index, item in enumerate(batch["items"], start=1):
-            if self.stop_requested.is_set():
-                return
             if item["status"] != "pending":
                 continue
-
             clip = folder / f"{index}.zip"
             if clip.exists():
                 item["status"] = "done"
-                self.write(batch)
-                continue
+            else:
+                pending.append((index, item, clip))
 
-            entry = Entry.model_validate(item["entry"])
-            batch.update(status="rendering", current=entry.title)
-            self.write(batch)
-            partial = clip.with_suffix(".zip.tmp")
-            try:
-                while not self.stop_requested.is_set():
-                    if self.render_slot.acquire(timeout=0.25):
-                        break
-                else:
-                    return
-                try:
-                    render(entry, partial)
-                    partial.replace(clip)
-                finally:
-                    self.render_slot.release()
-            except VoiceUnavailableError:
+        voice_unavailable = False
+        active = {}
+        with ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="video") as executor:
+            while pending or active:
+                while (
+                    pending and len(active) < self.workers
+                    and not voice_unavailable and not self.stop_requested.is_set()
+                ):
+                    index, item, clip = pending.popleft()
+                    entry = Entry.model_validate(item["entry"])
+                    future = executor.submit(self.render_item, entry, clip)
+                    active[future] = (index, item, entry.title)
+                if not active:
+                    break
+
                 batch.update(
-                    status="paused", current=None,
-                    message="The narration service is unavailable. Check your internet connection, then resume.",
+                    status="rendering", active_count=len(active), current=next(iter(active.values()))[2],
                 )
                 self.write(batch)
-                return
-            except OSError:
-                raise
-            except Exception:
-                logger.exception("Batch %s item %d failed", batch["id"], index)
-                item["status"] = "failed"
-            else:
-                item["status"] = "done"
-            finally:
-                partial.unlink(missing_ok=True)
-            self.write(batch)
+                finished, _ = wait(active, return_when=FIRST_COMPLETED)
+                for future in finished:
+                    index, item, _ = active.pop(future)
+                    try:
+                        if future.result():
+                            item["status"] = "done"
+                    except VoiceUnavailableError:
+                        voice_unavailable = True
+                    except OSError:
+                        raise
+                    except Exception:
+                        logger.exception("Batch %s item %d failed", batch["id"], index)
+                        item["status"] = "failed"
 
-        if self.stop_requested.is_set():
+        batch.update(current=None, active_count=0)
+        if voice_unavailable:
+            batch.update(
+                status="paused", voice_unavailable=True,
+                message="The online voice is unavailable. Resume or finish the remaining videos with Offline German.",
+            )
+            self.write(batch)
             return
-        batch.update(status="packaging", current=None)
+        if self.stop_requested.is_set():
+            self.write(batch)
+            return
+        batch["status"] = "packaging"
         self.write(batch)
         if any(item["status"] == "done" for item in batch["items"]):
             self.pack(batch, folder)
@@ -190,7 +227,7 @@ class BatchExports:
             except Exception:
                 logger.exception("Batch %s could not be completed", batch["id"])
                 batch.update(
-                    status="paused", current=None,
+                    status="paused", current=None, active_count=0, voice_unavailable=False,
                     message="The batch could not be saved or packaged. Check available disk space, then resume.",
                 )
                 try:

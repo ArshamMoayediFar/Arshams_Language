@@ -139,10 +139,17 @@ def make_slide(entry, path, example_index=None):
 
 
 async def save_neural_clip(text, path, voice_id, rate):
-    await asyncio.wait_for(
-        edge_tts.Communicate(text, voice_id, rate=f"{rate:+d}%").save(str(path)),
-        timeout=20,
-    )
+    for attempt in range(2):
+        try:
+            await asyncio.wait_for(
+                edge_tts.Communicate(text, voice_id, rate=f"{rate:+d}%").save(str(path)),
+                timeout=20,
+            )
+            return
+        except Exception:
+            if attempt:
+                raise
+            await asyncio.sleep(0.75)
 
 
 def synthesize(text, directory, voice_id, *, slow=False):
@@ -205,12 +212,15 @@ def render(entry, bundle):
             for line in (f"file slide{index}.png", f"duration {count / FPS:.2f}")
         ]
         (directory / "slides.txt").write_text("\n".join([*manifest, "file slide3.png"]) + "\n")
-        command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "concat", "-i", "slides.txt"]
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-filter_threads", "1",
+            "-f", "concat", "-i", "slides.txt",
+        ]
         if entry.voice:
             command += ["-i", "audio.wav", "-c:a", "aac"]
         command += [
             "-t", f"{sum(counts) / FPS:.2f}",
-            "-vf", f"fps={FPS},tpad=stop_mode=clone:stop_duration=0.2", "-c:v", "libx264",
+            "-vf", f"format=yuv420p,fps={FPS},tpad=stop_mode=clone:stop_duration=0.2", "-c:v", "libx264",
             "-preset", "veryfast", "-tune", "stillimage", "-threads", "2",
             "-pix_fmt", "yuv420p", "-movflags", "+faststart", "vocabulary.mp4",
         ]
