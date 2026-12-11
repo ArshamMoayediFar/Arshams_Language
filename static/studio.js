@@ -8,6 +8,13 @@ const exampleTemplate = document.querySelector("#example-template");
 const examples = document.querySelector("#examples");
 const slideButtons = [...document.querySelectorAll("[data-slide]")];
 const imported = document.querySelector("#imported");
+const batchPanel = document.querySelector("#batch-panel");
+const startBatch = document.querySelector("#start-batch");
+const retryBatch = document.querySelector("#retry-batch");
+const batchProgress = document.querySelector("#batch-progress");
+const batchFailures = document.querySelector("#batch-failures");
+const batchDownload = document.querySelector("#batch-download");
+const batchStorage = "arshams-active-batch";
 const defaultTagline = "German vocabulary • A1";
 const sample = {
   article: "der",
@@ -24,6 +31,9 @@ const sample = {
 let selectedSlide = 0;
 let importedEntries = [];
 let downloadUrl;
+let batchId = localStorage.getItem(batchStorage);
+let batchActive = Boolean(batchId);
+let batchTimer;
 
 for (let index = 0; index < 3; index += 1) {
   const part = exampleTemplate.content.cloneNode(true);
@@ -101,6 +111,92 @@ async function checked(response) {
   throw new Error(message || `Request failed (${response.status}).`);
 }
 
+function showBatch(batch) {
+  clearTimeout(batchTimer);
+  batchId = batch.id;
+  batchActive = ["queued", "rendering", "packaging"].includes(batch.status);
+  localStorage.setItem(batchStorage, batchId);
+  batchPanel.hidden = false;
+  startBatch.disabled = batchActive;
+  retryBatch.disabled = false;
+  retryBatch.hidden = !batch.can_retry;
+  retryBatch.textContent = batch.status === "paused" ? "Resume batch" : "Retry failed videos";
+  batchProgress.hidden = false;
+  batchProgress.max = batch.total;
+  batchProgress.value = batch.done + batch.failures.length;
+  batchFailures.hidden = !batch.failures.length;
+  if (batch.failures.length) {
+    const names = batch.failures.slice(0, 6).map(({position, word}) => `#${position} ${word}`);
+    const more = batch.failures.length - names.length;
+    batchFailures.textContent = `${batch.failures.length} failed: ${names.join(", ")}${more ? ` and ${more} more` : ""}`;
+  }
+  batchDownload.hidden = !batch.download_ready;
+  batchDownload.href = `/api/batches/${batchId}/download`;
+  const detail = batch.message || (batch.current ? `Rendering ${batch.current}…` : {
+    queued: "Waiting to render…", rendering: "Rendering…", packaging: "Packaging the ZIP…",
+    complete: "Batch finished.", paused: "Batch paused.",
+  }[batch.status]);
+  setStatus("#batch-status", `${batch.done} of ${batch.total} videos ready. ${detail}`, batch.status === "paused");
+  if (batchActive) batchTimer = setTimeout(pollBatch, 2000);
+}
+
+async function pollBatch() {
+  const id = batchId;
+  if (!id) return;
+  try {
+    const response = await fetch(`/api/batches/${id}`, { cache: "no-store" });
+    if (batchId !== id) return;
+    if (response.status === 404) {
+      localStorage.removeItem(batchStorage);
+      batchId = null;
+      batchActive = false;
+      startBatch.disabled = false;
+      setStatus("#batch-status", "The previous batch is unavailable.", true);
+      return;
+    }
+    await checked(response);
+    showBatch(await response.json());
+  } catch {
+    if (batchId !== id) return;
+    setStatus("#batch-status", "Reconnecting to the batch…", true);
+    batchTimer = setTimeout(pollBatch, 4000);
+  }
+}
+
+startBatch.addEventListener("click", async () => {
+  if (!importedEntries.length || batchActive) return;
+  const {voice, voice_id, tagline} = currentEntry();
+  startBatch.disabled = true;
+  retryBatch.disabled = true;
+  setStatus("#batch-status", "Starting batch…");
+  try {
+    const entries = importedEntries.map((entry) => ({...entry, voice, voice_id, tagline}));
+    const response = await checked(await fetch("/api/batches", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({entries}),
+    }));
+    showBatch(await response.json());
+  } catch (error) {
+    startBatch.disabled = false;
+    retryBatch.disabled = false;
+    setStatus("#batch-status", error.message, true);
+  }
+});
+
+retryBatch.addEventListener("click", async () => {
+  retryBatch.disabled = true;
+  startBatch.disabled = true;
+  try {
+    const response = await checked(await fetch(`/api/batches/${batchId}/retry`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    }));
+    showBatch(await response.json());
+  } catch (error) {
+    retryBatch.disabled = false;
+    startBatch.disabled = batchActive;
+    setStatus("#batch-status", error.message, true);
+  }
+});
+
 slideButtons.forEach((button) => button.addEventListener("click", () => showSlide(Number(button.dataset.slide))));
 form.addEventListener("input", updatePreview);
 
@@ -122,6 +218,11 @@ importForm.addEventListener("submit", async (event) => {
     imported.replaceChildren(...importedEntries.map((entry, index) =>
       new Option(`${entry.number}. ${[entry.article, entry.word].filter(Boolean).join(" ")}`, index)));
     document.querySelector("#imported-picker").hidden = false;
+    batchPanel.hidden = false;
+    document.querySelector("#batch-help").hidden = false;
+    startBatch.hidden = false;
+    startBatch.disabled = batchActive;
+    startBatch.textContent = `Generate all ${importedEntries.length} videos`;
     loadEntry(importedEntries[0]);
     setStatus("#import-status", `Imported ${importedEntries.length} ${importedEntries.length === 1 ? "word" : "words"}.`);
   } catch (error) {
@@ -160,3 +261,8 @@ form.addEventListener("submit", async (event) => {
 });
 
 loadEntry(sample);
+if (batchId) {
+  batchPanel.hidden = false;
+  setStatus("#batch-status", "Checking the previous batch…");
+  pollBatch();
+}

@@ -8,7 +8,7 @@ From the repository root:
 
 ```sh
 docker build -t arshams-language .
-docker run --rm -p 127.0.0.1:8000:8000 arshams-language
+docker run --rm -p 127.0.0.1:8000:8000 -v arshams-language-data:/data arshams-language
 ```
 
 Open [http://localhost:8000](http://localhost:8000). Under **Narration voice**, choose **Ingrid** or **Jonas** for Austrian German. The same voice reads the vocabulary word and all three examples. Both voices use the notebook's Edge speech service, which receives the German text and requires an internet connection. No API key is needed. Choose **Offline German** to use eSpeak NG locally, or **No narration** for a silent export. Voice-over videos run for about 20 seconds and extend when a clip needs more room.
@@ -25,7 +25,16 @@ Der Morgen ist ruhig. | The morning is quiet.
 Jeden Morgen gehe ich spazieren. | I go for a walk every morning.
 ```
 
-Word number 1 uses the first sentence pack, word number 2 the second, and so on. Select an imported entry in the editor to review it and generate its video. The app supports up to 250 entries per import, with a 1 MB limit per file. Video exports are generated one at a time.
+Word number 1 uses the first sentence pack, word number 2 the second, and so on. Select an imported entry to review it and generate a single video. Each import supports up to 250 entries, with a 1 MB limit per input file.
+
+## Export the whole list
+
+1. Import the workbook and matching sentence packs.
+2. Set the tagline and narration voice to use across the batch.
+3. Click **Generate all … videos**. The app renders the videos in order and shows progress in the editor.
+4. Click **Download batch ZIP** when the batch finishes. Each numbered folder contains the MP4 and matching JPG. If some entries fail, download the completed videos or retry the failed entries.
+
+You can close the browser while a batch runs. Keep Docker running to continue rendering. If Docker stops, the same named volume in the command above lets the app resume on restart. A speech-service outage pauses the job and shows a **Resume batch** button. Batch files stay in the volume. When running without Docker, they default to `.studio-data/` inside the project, or the directory set by `STUDIO_DATA_DIR`.
 
 ## Run without Docker
 

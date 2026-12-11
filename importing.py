@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from renderer import DEFAULT_TAGLINE
 
 ARTICLES = ("der", "die", "das")
+MAX_BATCH_ENTRIES = 250
 NUMBER = re.compile(r"[0-9]{1,6}(?:\.0+)?")
 NUMBER_HEADERS = {"#", "no", "no.", "nr", "nr.", "number", "nummer", "id"}
 WORD_HEADERS = {"article", "artikel", "word", "words", "wort", "german", "deutsch", "noun"}
@@ -41,8 +42,8 @@ def read_words(data):
             for row in rows:
                 if row:
                     words.append(row)
-                if len(words) > 250:
-                    raise ValueError("Import up to 250 vocabulary rows at a time.")
+                if len(words) > MAX_BATCH_ENTRIES:
+                    raise ValueError(f"Import up to {MAX_BATCH_ENTRIES} vocabulary rows at a time.")
             return words
         return []
     finally:

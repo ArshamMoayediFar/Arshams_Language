@@ -1,16 +1,18 @@
 FROM python:3.13-slim-bookworm
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 STUDIO_DATA_DIR=/data/batches
 WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --no-create-home studio
+    && useradd --system --no-create-home studio \
+    && mkdir /data \
+    && install -d -o studio -g studio -m 0700 /data/batches
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py importing.py renderer.py ./
+COPY app.py batches.py importing.py renderer.py ./
 COPY static ./static
 
 USER studio

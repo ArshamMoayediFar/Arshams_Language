@@ -1,10 +1,13 @@
 """HTTP entry point for the vocabulary studio."""
 
 import logging
+import os
 import shutil
 import tempfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import BoundedSemaphore
+from uuid import UUID
 from zipfile import BadZipFile
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -14,6 +17,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
+from batches import BatchExports, BatchRequest
 from importing import import_entries
 from renderer import Entry, VoiceUnavailableError, render
 
@@ -22,7 +26,21 @@ MAX_REQUEST = 3 * 1024 * 1024
 MAX_UPLOAD = 1024 * 1024
 RENDER_SLOT = BoundedSemaphore()
 logger = logging.getLogger(__name__)
-app = FastAPI(title="Arsham’s Language Studio")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    directory = Path(os.environ.get("STUDIO_DATA_DIR", ".studio-data"))
+    batch_exports = BatchExports(directory, RENDER_SLOT)
+    batch_exports.start()
+    app.state.batch_exports = batch_exports
+    try:
+        yield
+    finally:
+        batch_exports.stop()
+
+
+app = FastAPI(title="Arsham’s Language Studio", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -99,4 +117,40 @@ def render_entry(entry: Entry):
     return FileResponse(
         bundle, media_type="application/zip", filename="vocabulary.zip",
         background=BackgroundTask(shutil.rmtree, directory, ignore_errors=True),
+    )
+
+
+@app.post("/api/batches", status_code=202)
+def create_batch(payload: BatchRequest, request: Request):
+    return request.app.state.batch_exports.create(payload.entries)
+
+
+@app.get("/api/batches/{identifier}")
+def batch_status(identifier: UUID, request: Request):
+    exports = request.app.state.batch_exports
+    try:
+        return exports.summary(exports.read(identifier))
+    except FileNotFoundError as error:
+        raise HTTPException(404, "Batch not found.") from error
+
+
+@app.post("/api/batches/{identifier}/retry", status_code=202)
+def retry_batch(identifier: UUID, request: Request):
+    try:
+        return request.app.state.batch_exports.retry(identifier)
+    except FileNotFoundError as error:
+        raise HTTPException(404, "Batch not found.") from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@app.get("/api/batches/{identifier}/download")
+def download_batch(identifier: UUID, request: Request):
+    exports = request.app.state.batch_exports
+    batch = batch_status(identifier, request)
+    if not batch["download_ready"]:
+        raise HTTPException(409, "The batch ZIP is not available yet.")
+    return FileResponse(
+        exports.path(identifier) / "export.zip",
+        media_type="application/zip", filename="vocabulary-batch.zip",
     )

@@ -46,6 +46,18 @@
 
         <form id="editor-form">
           <label id="imported-picker" hidden>Imported words <select id="imported"></select></label>
+          <section class="batch-panel" id="batch-panel" aria-labelledby="batch-heading" hidden>
+            <h3 id="batch-heading">Batch export</h3>
+            <p id="batch-help" hidden>Uses the imported entries, the current tagline, and the selected narration voice.</p>
+            <button type="button" class="secondary" id="start-batch" hidden>Generate all imported videos</button>
+            <p id="batch-status" class="message" role="status" hidden></p>
+            <progress id="batch-progress" aria-label="Batch export progress" hidden></progress>
+            <p id="batch-failures" class="message" hidden></p>
+            <div class="batch-actions">
+              <button type="button" class="secondary" id="retry-batch" hidden>Resume batch</button>
+              <a class="download" id="batch-download" download hidden>Download batch ZIP</a>
+            </div>
+          </section>
           <fieldset class="article-field">
             <legend>Article</legend>
             <div class="articles">
