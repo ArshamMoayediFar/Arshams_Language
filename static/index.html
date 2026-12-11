@@ -73,7 +73,15 @@
             </fieldset>
           </template>
           <div class="export">
-            <label class="checkbox"><input type="checkbox" name="voice" checked> German voice-over</label>
+            <label class="voice-choice">Narration voice
+              <select name="voice_id" aria-describedby="voice-help">
+                <option value="de-AT-IngridNeural">Ingrid · Austrian German</option>
+                <option value="de-AT-JonasNeural">Jonas · Austrian German</option>
+                <option value="offline">Offline German</option>
+                <option value="silent">No narration</option>
+              </select>
+              <small id="voice-help">Ingrid and Jonas require internet access.</small>
+            </label>
             <button type="submit" class="primary" id="render">Generate video <span aria-hidden="true">↗</span></button>
             <p class="message" id="render-status" role="status" hidden></p>
             <a class="download" id="download" download hidden>Download MP4 + thumbnail ZIP</a>

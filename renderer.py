@@ -1,5 +1,6 @@
 """Render vocabulary cards and a vertical video from an editor entry."""
 
+import asyncio
 import math
 import re
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 from zipfile import ZipFile
 
+import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,6 +29,11 @@ THEMES = {
     "das": "#805216",
     "": "#515168",
 }
+NEURAL_RATES = {"de-AT-IngridNeural": -3, "de-AT-JonasNeural": -12}
+
+
+class VoiceUnavailableError(RuntimeError):
+    """The selected online voice could not generate a clip."""
 
 
 class TextFields(BaseModel):
@@ -45,6 +52,7 @@ class Entry(TextFields):
     tagline: str = Field(DEFAULT_TAGLINE, max_length=65)
     examples: list[Example] = Field(min_length=3, max_length=3)
     voice: bool = True
+    voice_id: Literal["offline", "de-AT-IngridNeural", "de-AT-JonasNeural"] = "offline"
 
     @property
     def title(self):
@@ -130,23 +138,47 @@ def make_slide(entry, path, example_index=None):
     canvas.save(path)
 
 
-def synthesize(text, path, speed=150):
-    subprocess.run(
-        ["espeak-ng", "-v", "de", "-s", str(speed), "-w", str(path), "--stdin"],
-        input=text, text=True, capture_output=True, check=True, timeout=15,
+async def save_neural_clip(text, path, voice_id, rate):
+    await asyncio.wait_for(
+        edge_tts.Communicate(text, voice_id, rate=f"{rate:+d}%").save(str(path)),
+        timeout=20,
     )
-    with wave.open(str(path), "rb") as audio:
+
+
+def synthesize(text, directory, voice_id, *, slow=False):
+    wav_path = directory / "voice.wav"
+    if voice_id == "offline":
+        speed = "110" if slow else "150"
+        subprocess.run(
+            ["espeak-ng", "-v", "de", "-s", speed, "-w", str(wav_path), "--stdin"],
+            input=text, text=True, capture_output=True, check=True, timeout=15,
+        )
+    else:
+        mp3_path = directory / "voice.mp3"
+        rate = NEURAL_RATES[voice_id] - (20 if slow else 0)
+        try:
+            asyncio.run(save_neural_clip(text, mp3_path, voice_id, rate))
+        except Exception as error:
+            raise VoiceUnavailableError(voice_id) from error
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(mp3_path),
+                "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", str(wav_path),
+            ],
+            capture_output=True, check=True, timeout=15,
+        )
+    with wave.open(str(wav_path), "rb") as audio:
         return audio.readframes(audio.getnframes()), audio.getframerate()
 
 
 def make_audio(entry, directory):
     clips = []
     for index, text in enumerate([entry.title, *(example.german for example in entry.examples)]):
-        frames, rate = synthesize(text, directory / "voice.wav")
+        frames, rate = synthesize(text, directory, entry.voice_id)
         duration = len(frames) / (rate * 2)
         count = max(BASE_COUNTS[index], math.ceil((duration + 0.9) * FPS))
         clips.append((frames, count))
-    repeat, _ = synthesize(entry.title, directory / "voice.wav", speed=110)
+    repeat, _ = synthesize(entry.title, directory, entry.voice_id, slow=True)
     first, first_frames = clips[0]
     padding = b"\0" * (round(rate * 0.4) * 2)
     if len(first + repeat + padding * 3) <= round(first_frames * rate / FPS) * 2:

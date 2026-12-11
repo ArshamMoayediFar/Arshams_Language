@@ -11,7 +11,7 @@ docker build -t arshams-language .
 docker run --rm -p 127.0.0.1:8000:8000 arshams-language
 ```
 
-Open [http://localhost:8000](http://localhost:8000). The container runs FFmpeg and eSpeak NG locally. German narration works offline and needs no API key. Uncheck **German voice-over** for a silent export. Voice-over videos run for about 20 seconds and extend when a clip needs more room.
+Open [http://localhost:8000](http://localhost:8000). Under **Narration voice**, choose **Ingrid** or **Jonas** for Austrian German. The same voice reads the vocabulary word and all three examples. Both voices use the notebook's Edge speech service, which receives the German text and requires an internet connection. No API key is needed. Choose **Offline German** to use eSpeak NG locally, or **No narration** for a silent export. Voice-over videos run for about 20 seconds and extend when a clip needs more room.
 
 ## Import vocabulary
 

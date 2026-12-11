@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
 from importing import import_entries
-from renderer import Entry, render
+from renderer import Entry, VoiceUnavailableError, render
 
 STATIC = Path(__file__).with_name("static")
 MAX_REQUEST = 3 * 1024 * 1024
@@ -87,6 +87,11 @@ def render_entry(entry: Entry):
     except Exception as error:
         if directory is not None:
             shutil.rmtree(directory, ignore_errors=True)
+        if isinstance(error, VoiceUnavailableError):
+            logger.warning("Online narration failed for %s (%s)", error, type(error.__cause__).__name__)
+            raise HTTPException(
+                503, "The selected voice is unavailable. Check your internet connection, try again, or choose Offline German.",
+            ) from error
         logger.exception("Vocabulary render failed")
         raise HTTPException(500, "Export failed. Check that FFmpeg and the German voice are installed.") from error
     finally:

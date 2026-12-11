@@ -33,12 +33,14 @@ for (let index = 0; index < 3; index += 1) {
 
 function currentEntry() {
   const fields = new FormData(form);
+  const voice = fields.get("voice_id");
   return {
     article: fields.get("article"),
     word: fields.get("word").trim(),
     translation: fields.get("translation").trim(),
     tagline: fields.get("tagline").trim(),
-    voice: fields.has("voice"),
+    voice: voice !== "silent",
+    voice_id: voice === "silent" ? "offline" : voice,
     examples: fields.getAll("german").map((german, index) => ({
       german: german.trim(),
       translation: fields.getAll("example-translation")[index].trim(),

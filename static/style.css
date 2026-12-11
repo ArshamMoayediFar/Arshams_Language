@@ -69,9 +69,9 @@ input::placeholder { color: #77707c; }
 #examples { display: grid; gap: 12px; }
 .example { border: 1px solid var(--line); border-radius: 9px; padding: 11px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .example legend { padding: 0 5px; color: var(--violet); }
-.export { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 4px; }
-.checkbox { display: flex; align-items: center; gap: 5px; }
-.checkbox input { accent-color: var(--violet); }
+.export { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding-top: 4px; }
+.export .primary { margin-top: 21px; }
+.voice-choice small { display: block; margin: 6px 0 0; }
 .message, .download { flex-basis: 100%; font-size: .83rem; margin: 0; }
 .message[data-error="true"] { color: #9a2533; }
 .download { font-weight: 750; }
@@ -120,4 +120,5 @@ input::placeholder { color: #77707c; }
   .field-row, .example { grid-template-columns: 1fr; }
   .stage { padding: 16px; }
   .export { align-items: stretch; flex-direction: column; }
+  .export .primary { margin-top: 0; }
 }
