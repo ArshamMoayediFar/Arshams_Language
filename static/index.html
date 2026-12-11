@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f2e7">
+  <title>Arsham’s Language Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b38c5'/%3E%3Cpath d='M9 23 16 8l7 15M12 18h8' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/studio.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="page masthead-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">A</span> Arsham’s Language</span>
+      <a href="https://github.com/ArshamMoayediFar/Arshams_Language">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">GERMAN VIDEO STUDIO</p>
+        <h1 id="title">German words.<br><em>In motion.</em></h1>
+      </div>
+      <p class="intro">Turn one German word and three examples into a vertical video with German narration, translations, and a matching thumbnail.</p>
+    </section>
+
+    <div class="workspace">
+      <section class="editor" aria-labelledby="editor-heading">
+        <div class="editor-heading">
+          <h2 id="editor-heading">Vocabulary editor</h2>
+          <button type="button" class="secondary" id="sample">Load example</button>
+        </div>
+
+        <details class="import-panel">
+          <summary>Import Excel + sentences</summary>
+          <form id="import-form">
+            <p>Upload an Excel vocabulary list and a UTF-8 text file with three example sentences per word. Use a pipe (|) or tab before a translation.</p>
+            <label>Vocabulary workbook <input type="file" name="words" accept=".xlsx" required></label>
+            <label>Sentence packs <input type="file" name="sentences" accept=".txt,text/plain" required></label>
+            <button type="submit" class="secondary">Import vocabulary</button>
+            <p id="import-status" class="message" role="status" hidden></p>
+          </form>
+        </details>
+
+        <form id="editor-form">
+          <label id="imported-picker" hidden>Imported words <select id="imported"></select></label>
+          <fieldset class="article-field">
+            <legend>Article</legend>
+            <div class="articles">
+              <label><input type="radio" name="article" value="der"><span>der</span></label>
+              <label><input type="radio" name="article" value="die"><span>die</span></label>
+              <label><input type="radio" name="article" value="das"><span>das</span></label>
+              <label><input type="radio" name="article" value="" checked><span>No article</span></label>
+            </div>
+          </fieldset>
+          <div class="field-row">
+            <label>German word <input id="word" name="word" maxlength="55" placeholder="e.g. Morgen" required></label>
+            <label>Translation <small>optional</small><input id="translation" name="translation" maxlength="180" placeholder="e.g. morning" dir="auto"></label>
+          </div>
+          <label>Video tagline <small>optional</small><input id="tagline" name="tagline" maxlength="65" value="German vocabulary • A1"></label>
+          <div class="example-header">
+            <h3>Example sentences</h3>
+            <p>German text is read aloud. Translations appear on screen.</p>
+          </div>
+          <div id="examples"></div>
+          <template id="example-template">
+            <fieldset class="example">
+              <legend></legend>
+              <label>German sentence <input name="german" maxlength="180" placeholder="Write a sentence using the word" required></label>
+              <label>Translation <small>optional</small><input name="example-translation" maxlength="180" placeholder="Add a translation" dir="auto"></label>
+            </fieldset>
+          </template>
+          <div class="export">
+            <label class="checkbox"><input type="checkbox" name="voice" checked> German voice-over</label>
+            <button type="submit" class="primary" id="render">Generate video <span aria-hidden="true">↗</span></button>
+            <p class="message" id="render-status" role="status" hidden></p>
+            <a class="download" id="download" download hidden>Download MP4 + thumbnail ZIP</a>
+          </div>
+        </form>
+      </section>
+
+      <aside class="preview" aria-labelledby="preview-heading">
+        <header class="preview-header">
+          <h2 id="preview-heading"><span class="live" aria-hidden="true"></span> Live preview</h2>
+          <span>9:16 · 1080 × 1920</span>
+        </header>
+        <div class="stage">
+          <div class="poster" id="poster" data-article="der">
+            <div class="poster-frame">
+              <p class="poster-tagline" id="poster-tagline"></p>
+              <div class="poster-content" id="poster-content">
+                <p class="poster-article" id="poster-article"></p>
+                <p class="poster-word" id="poster-word"></p>
+                <div class="poster-stripe" aria-hidden="true"></div>
+                <p class="poster-translation" id="poster-translation" dir="auto"></p>
+              </div>
+              <p class="poster-handle">@Arshams_Language</p>
+            </div>
+          </div>
+        </div>
+        <div class="slides" aria-label="Preview slides">
+          <button type="button" data-slide="0" aria-pressed="true">Word</button>
+          <button type="button" data-slide="1" aria-pressed="false">Example 1</button>
+          <button type="button" data-slide="2" aria-pressed="false">Example 2</button>
+          <button type="button" data-slide="3" aria-pressed="false">Example 3</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
