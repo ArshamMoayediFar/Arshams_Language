@@ -30,7 +30,7 @@ a { color: var(--violet); }
 .brand-mark { display: grid; place-items: center; width: 31px; height: 31px; background: var(--violet); color: white; border-radius: 7px; transform: rotate(-6deg); }
 .hero { display: grid; grid-template-columns: 1.25fr 1fr; align-items: end; gap: 55px; padding-block: 48px 45px; }
 .eyebrow { color: var(--violet); font-size: .72rem; font-weight: 800; letter-spacing: .15em; margin: 0 0 13px; }
-h1 { font-size: clamp(3.4rem, 7.9vw, 7.25rem); letter-spacing: -.087em; line-height: .87; margin: 0; }
+h1 { font-size: clamp(3.4rem, 7.9vw, 5.8rem); letter-spacing: -.07em; line-height: .87; margin: 0; }
 h1 em { display: inline-block; font-style: normal; color: var(--violet); position: relative; }
 h1 em::after { content: ""; height: 7px; width: 47%; border-radius: 8px; background: var(--coral); transform: rotate(-4deg); position: absolute; bottom: -.115em; right: -.2em; }
 .intro { border-left: 2px solid var(--coral); padding-left: 18px; max-width: 290px; font-size: 1.01rem; line-height: 1.55; margin: 0 0 1px; color: var(--muted); }
