@@ -29,7 +29,7 @@ Word number 1 uses the first sentence pack, word number 2 the second, and so on.
 
 ## Export the whole list
 
-1. Import the workbook and matching sentence packs.
+1. Click **Import files for batch**, select the Excel workbook and matching sentence pack file, then click **Import vocabulary**. The app remembers the most recent import in the same browser.
 2. Set the tagline and narration voice to use across the batch.
 3. Click **Generate all … videos**. One click queues the full list and starts up to four renders in parallel, depending on the available CPU cores. The editor shows how many videos are rendering and how many are ready.
 4. Click **Download batch ZIP** when the batch finishes. Each numbered folder contains the MP4 and matching JPG. If some entries fail, download the completed videos or retry the failed entries.

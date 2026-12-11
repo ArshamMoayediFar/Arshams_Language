@@ -2,6 +2,7 @@
 
 const form = document.querySelector("#editor-form");
 const importForm = document.querySelector("#import-form");
+const importPanel = document.querySelector("#import-panel");
 const renderButton = document.querySelector("#render");
 const renderLabel = document.querySelector("#render-label");
 const renderSingle = document.querySelector("#render-single");
@@ -17,6 +18,7 @@ const batchProgress = document.querySelector("#batch-progress");
 const batchFailures = document.querySelector("#batch-failures");
 const batchDownload = document.querySelector("#batch-download");
 const batchStorage = "arshams-active-batch";
+const importStorage = "arshams-imported-vocabulary";
 const defaultTagline = "German vocabulary • A1";
 const sample = {
   article: "der",
@@ -70,6 +72,30 @@ function loadEntry(entry) {
     form.elements["example-translation"][index].value = example.translation;
   }
   showSlide(0);
+}
+
+function showImportedEntries(entries) {
+  importedEntries = entries;
+  imported.replaceChildren(...entries.map((entry, index) =>
+    new Option(`${entry.number}. ${[entry.article, entry.word].filter(Boolean).join(" ")}`, index)));
+  document.querySelector("#imported-picker").hidden = false;
+  batchPanel.hidden = false;
+  document.querySelector("#batch-help").hidden = false;
+  renderButton.disabled = batchActive;
+  renderLabel.textContent = `Generate all ${entries.length} videos`;
+  loadEntry(entries[0]);
+  download.hidden = true;
+  setStatus("#render-status", "");
+}
+
+function loadSavedImport() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(importStorage));
+    if (Array.isArray(entries) && entries.length) return entries;
+  } catch {
+    // The import button remains usable if browser storage is unavailable or invalid.
+  }
+  return [];
 }
 
 function updatePreview() {
@@ -171,11 +197,18 @@ async function pollBatch() {
 }
 
 async function generateBatch() {
-  if (!importedEntries.length || batchActive) return;
+  if (!importedEntries.length) {
+    importPanel.open = true;
+    importForm.elements.words.focus();
+    return;
+  }
+  if (batchActive) return;
   const {voice, voice_id, tagline} = currentEntry();
   renderButton.disabled = true;
   retryBatch.disabled = true;
   offlineBatch.disabled = true;
+  download.hidden = true;
+  setStatus("#render-status", "");
   setStatus("#batch-status", "Starting batch…");
   try {
     const entries = importedEntries.map((entry) => ({...entry, voice, voice_id, tagline}));
@@ -228,17 +261,16 @@ importForm.addEventListener("submit", async (event) => {
   setStatus("#import-status", "Reading sentence packs…");
   try {
     const response = await checked(await fetch("/api/import", { method: "POST", body: new FormData(importForm) }));
-    ({ entries: importedEntries } = await response.json());
-    imported.replaceChildren(...importedEntries.map((entry, index) =>
-      new Option(`${entry.number}. ${[entry.article, entry.word].filter(Boolean).join(" ")}`, index)));
-    document.querySelector("#imported-picker").hidden = false;
-    batchPanel.hidden = false;
-    document.querySelector("#batch-help").hidden = false;
-    renderButton.disabled = batchActive;
-    renderSingle.hidden = false;
-    renderLabel.textContent = `Generate all ${importedEntries.length} videos`;
-    loadEntry(importedEntries[0]);
-    setStatus("#import-status", `Imported ${importedEntries.length} ${importedEntries.length === 1 ? "word" : "words"}.`);
+    const {entries} = await response.json();
+    showImportedEntries(entries);
+    let message = `Imported ${entries.length} ${entries.length === 1 ? "word" : "words"}.`;
+    try {
+      localStorage.setItem(importStorage, JSON.stringify(entries));
+    } catch {
+      message += " Keep this tab open to retain this import.";
+    }
+    setStatus("#import-status", message);
+    if (!batchActive) renderButton.focus();
   } catch (error) {
     setStatus("#import-status", error.message, true);
   } finally {
@@ -248,17 +280,16 @@ importForm.addEventListener("submit", async (event) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (importedEntries.length && event.submitter !== renderSingle) {
+  if (event.submitter !== renderSingle) {
     await generateBatch();
     return;
   }
-  const button = event.submitter === renderSingle ? renderSingle : renderButton;
   const entry = currentEntry();
   if (!form.reportValidity() || !entry.word || entry.examples.some((example) => !example.german)) {
     setStatus("#render-status", "Enter a German word and all three German examples.", true);
     return;
   }
-  button.disabled = true;
+  renderSingle.disabled = true;
   download.hidden = true;
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   setStatus("#render-status", "Rendering the video and thumbnail…");
@@ -271,15 +302,20 @@ form.addEventListener("submit", async (event) => {
     download.href = downloadUrl;
     download.download = `${filename}.zip`;
     download.hidden = false;
-    setStatus("#render-status", "Your export is ready.");
+    setStatus("#render-status", "One video is ready.");
   } catch (error) {
     setStatus("#render-status", error.message, true);
   } finally {
-    button.disabled = button === renderButton && importedEntries.length > 0 && batchActive;
+    renderSingle.disabled = false;
   }
 });
 
-loadEntry(sample);
+const savedEntries = loadSavedImport();
+if (savedEntries.length) {
+  showImportedEntries(savedEntries);
+} else {
+  loadEntry(sample);
+}
 if (batchId) {
   batchPanel.hidden = false;
   setStatus("#batch-status", "Checking the previous batch…");

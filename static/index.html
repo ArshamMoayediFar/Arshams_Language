@@ -7,7 +7,7 @@
   <title>Arsham’s Language Studio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b38c5'/%3E%3Cpath d='M9 23 16 8l7 15M12 18h8' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/studio.js" defer></script>
+  <script src="/static/studio.js?v=batch-import" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -33,7 +33,7 @@
           <button type="button" class="secondary" id="sample">Load example</button>
         </div>
 
-        <details class="import-panel">
+        <details class="import-panel" id="import-panel">
           <summary>Import Excel + sentences</summary>
           <form id="import-form">
             <p>Upload an Excel vocabulary list and a UTF-8 text file with three example sentences per word. Use a pipe (|) or tab before a translation.</p>
@@ -84,12 +84,12 @@
             </label>
             <div class="export-buttons">
               <button type="submit" class="primary" id="render" formnovalidate>
-                <span id="render-label">Generate video</span><span aria-hidden="true">↗</span>
+                <span id="render-label">Import files for batch</span><span aria-hidden="true">↗</span>
               </button>
-              <button type="submit" class="secondary" id="render-single" hidden>Generate only this word</button>
+              <button type="submit" class="secondary" id="render-single">Generate only this word</button>
             </div>
             <p class="message" id="render-status" role="status" hidden></p>
-            <a class="download" id="download" download hidden>Download MP4 + thumbnail ZIP</a>
+            <a class="download" id="download" download hidden>Download single video ZIP</a>
           </div>
           <section class="batch-panel" id="batch-panel" aria-labelledby="batch-heading" hidden>
             <h3 id="batch-heading">Batch export</h3>
