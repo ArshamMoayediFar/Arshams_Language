@@ -67,6 +67,8 @@ The uploader sends the MP4s and metadata to YouTube after the batch is packaged.
 
 The studio stores Google authorization tokens and upload progress locally in the Docker volume. **Disconnect** deletes the local authorization tokens. You can also revoke access in your [Google Account connections](https://myaccount.google.com/connections). Uploads are governed by the [YouTube Terms of Service](https://www.youtube.com/t/terms) and [Google Privacy Policy](https://policies.google.com/privacy).
 
+If Google shows **401: invalid_client** or **The OAuth client was not found**, open [Google Auth Platform Clients](https://console.cloud.google.com/auth/clients) in the correct project. Copy the full Client ID (ending in `.apps.googleusercontent.com`) and a Client secret from the same active **Web application** client. If the client is missing, create one with the redirect URI in step 2. Replace both example values in `youtube.env`, without quotes, and stop and start the container with the command in step 4 so it reads the updated file.
+
 ## Run without Docker
 
 Install Python 3.11 or newer, FFmpeg (with libx264), eSpeak NG, and the DejaVu Sans fonts. Then run:

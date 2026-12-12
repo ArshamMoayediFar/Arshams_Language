@@ -52,6 +52,10 @@ class UploadProblem(Exception):
         self.reconnect = reconnect
 
 
+class OAuthClientError(UploadProblem):
+    """Google rejected the configured client credentials."""
+
+
 def http(url, method="GET", headers=None, data=None):
     request = Request(url, method=method, headers=headers or {}, data=data)
     try:
@@ -111,10 +115,17 @@ def youtube_error(status, payload):
 class YouTube:
     def __init__(self, exports):
         self.exports = exports
-        self.client_id = os.environ.get("YOUTUBE_CLIENT_ID", "")
-        self.secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "")
+        self.client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
+        self.secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
         self.redirect = os.environ.get("YOUTUBE_REDIRECT_URI", "http://localhost:8000/api/youtube/callback")
-        self.enabled = bool(self.client_id and self.secret)
+        self.setup_error = ""
+        if not self.client_id or not self.secret:
+            self.setup_error = "Add both Google OAuth credentials to youtube.env and restart Docker with --env-file youtube.env."
+        elif not re.fullmatch(r"[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com", self.client_id):
+            self.setup_error = "Copy the full Web application Client ID from Google Cloud into YOUTUBE_CLIENT_ID."
+        elif self.secret == "your-client-secret" or self.secret.startswith(("'", '"')):
+            self.setup_error = "Copy the Client secret from the same Google OAuth client into YOUTUBE_CLIENT_SECRET, without quotes."
+        self.enabled = not self.setup_error
         self.credentials = exports.directory / "youtube-connection.json"
         self.lock = RLock()
         self.stopping = Event()
@@ -139,6 +150,7 @@ class YouTube:
         connection = self.connection()
         return {
             "configured": self.enabled,
+            "setup_error": self.setup_error,
             "channel": connection["title"] if connection else None,
             "redirect_uri": self.redirect,
         }
@@ -156,6 +168,8 @@ class YouTube:
         form = urlencode(dict(fields, client_id=self.client_id, client_secret=self.secret)).encode()
         status, _, values = http(TOKEN, "POST", {"Content-Type": "application/x-www-form-urlencoded"}, form)
         if status != 200 or not values.get("access_token"):
+            if values.get("error") == "invalid_client":
+                raise OAuthClientError("Google rejected the OAuth client. Check the Client ID and secret in youtube.env.")
             if status >= 500 or status == 429:
                 raise UploadProblem("Google authorization is temporarily unavailable.", 120)
             raise UploadProblem("Reconnect the same YouTube channel to resume uploads.", reconnect=True)
@@ -380,7 +394,7 @@ def connect(request: WebRequest):
     local_post(request)
     service = request.app.state.youtube
     if not service.enabled:
-        raise HTTPException(409, "Set up the Google OAuth client using the README, then restart the studio.")
+        raise HTTPException(409, service.setup_error)
     target = urlsplit(service.redirect)
     if request.url.netloc != target.netloc:
         raise HTTPException(409, f"Open the studio at {target.scheme}://{target.netloc} to connect YouTube.")
@@ -399,6 +413,8 @@ def callback(request: WebRequest, state: str = "", code: str = ""):
     if code and expected and verifier and secrets.compare_digest(expected, state):
         try:
             request.app.state.youtube.authorize(code, verifier)
+        except OAuthClientError:
+            outcome = "invalid_client"
         except (UploadProblem, OSError, ValueError, KeyError):
             logger.warning("Google could not connect a YouTube channel.")
         else:

@@ -191,12 +191,14 @@ function showYouTubeConnection(status) {
   document.querySelector("#youtube-setup").hidden = status.configured;
   const oauth = new URLSearchParams(location.search).get("youtube");
   if (oauth) history.replaceState(null, "", "/");
-  const message = oauth === "error" ? "Connection failed. Check your Google OAuth settings and try again." : (
+  const message = oauth === "invalid_client"
+    ? "Google rejected your OAuth client. Copy the Client ID and secret from the same Web application into youtube.env, then restart Docker."
+    : oauth === "error" ? "Connection failed. Check your Google OAuth settings and try again." : (
     status.channel ? `Connected to ${status.channel}.` : status.configured
       ? "Connect your channel to upload batches."
-      : "Set up a Google OAuth client to connect your channel."
+      : status.setup_error || "Set up a Google OAuth client to connect your channel."
   );
-  setStatus("#youtube-status", message, oauth === "error");
+  setStatus("#youtube-status", message, oauth === "error" || oauth === "invalid_client");
   showYouTubeBatch(displayedBatch);
 }
 
