@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 from batches import BatchExports, BatchRequest, BatchRetry
 from importing import import_entries
 from renderer import Entry, VoiceUnavailableError, render
+from youtube import YouTube, local_post, require_connection, router as youtube_router
 
 STATIC = Path(__file__).with_name("static")
 MAX_REQUEST = 3 * 1024 * 1024
@@ -35,14 +36,18 @@ async def lifespan(app):
     batch_exports = BatchExports(directory, RENDER_SLOTS, RENDER_WORKERS)
     batch_exports.start()
     app.state.batch_exports = batch_exports
+    app.state.youtube = YouTube(batch_exports)
+    app.state.youtube.start()
     try:
         yield
     finally:
+        app.state.youtube.stop()
         batch_exports.stop()
 
 
 app = FastAPI(title="Arsham’s Language Studio", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.include_router(youtube_router)
 
 
 @app.middleware("http")
@@ -123,16 +128,26 @@ def render_entry(entry: Entry):
 
 @app.post("/api/batches", status_code=202)
 def create_batch(payload: BatchRequest, request: Request):
-    return request.app.state.batch_exports.create(payload.entries)
+    service = request.app.state.youtube
+    if payload.upload_to_youtube:
+        local_post(request)
+        connection = require_connection(service)
+    batch = request.app.state.batch_exports.create(payload.entries)
+    if payload.upload_to_youtube:
+        service.enqueue(UUID(batch["id"]), connection, payload.youtube_settings)
+        batch["youtube"] = service.summary(UUID(batch["id"]), batch)
+    return batch
 
 
 @app.get("/api/batches/{identifier}")
 def batch_status(identifier: UUID, request: Request):
     exports = request.app.state.batch_exports
     try:
-        return exports.summary(exports.read(identifier))
+        batch = exports.summary(exports.read(identifier))
     except FileNotFoundError as error:
         raise HTTPException(404, "Batch not found.") from error
+    batch["youtube"] = request.app.state.youtube.summary(identifier, batch)
+    return batch
 
 
 @app.post("/api/batches/{identifier}/retry", status_code=202)

@@ -12,7 +12,7 @@ from typing import Literal
 from zipfile import ZipFile
 
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 WIDTH, HEIGHT = 1080, 1920
@@ -20,14 +20,14 @@ FPS = 25
 BASE_COUNTS = (75, 141, 142, 142)
 HANDLE = "@Arshams_Language"
 DEFAULT_TAGLINE = "German vocabulary • A1"
-PAPER = "#f3eddf"
-INK = "#25222b"
-CORAL = "#ed6c53"
+PAPER = "#e7f2e5"
+INK = "#18312c"
+CORAL = "#bc472d"
 THEMES = {
-    "der": "#254f9b",
-    "die": "#a1384a",
-    "das": "#805216",
-    "": "#515168",
+    "der": "#1c5368",
+    "die": "#913647",
+    "das": "#754811",
+    "": "#31564a",
 }
 NEURAL_RATES = {"de-AT-IngridNeural": -3, "de-AT-JonasNeural": -12}
 
@@ -53,6 +53,7 @@ class Entry(TextFields):
     examples: list[Example] = Field(min_length=3, max_length=3)
     voice: bool = True
     voice_id: Literal["offline", "de-AT-IngridNeural", "de-AT-JonasNeural"] = "offline"
+    theme: Literal["notebook", "editorial"] = "editorial"
 
     @property
     def title(self):
@@ -80,14 +81,14 @@ def wrapped(draw, text, face, width):
     return lines
 
 
-def draw_block(draw, text, y, size, color, *, bold=False, max_lines=5, highlight=None):
+def draw_block(draw, text, y, size, color, *, bold=False, max_lines=5, highlight=None, width=WIDTH - 160):
     if not text:
         return y
     while True:
         face = font(size, bold)
-        lines = wrapped(draw, text, face, WIDTH - 160)
+        lines = wrapped(draw, text, face, width)
         if len(lines) <= max_lines and all(
-            draw.textlength(line, font=face) <= WIDTH - 160 for line in lines
+            draw.textlength(line, font=face) <= width for line in lines
         ):
             break
         size -= 2
@@ -105,7 +106,39 @@ def draw_block(draw, text, y, size, color, *, bold=False, max_lines=5, highlight
     return y
 
 
+def notebook_slide(entry, example_index):
+    navy, blue = "#0a0e1c", "#1e2c52"
+    paper, muted, gold = "#f5f5f5", "#cdd2de", "#ffd666"
+    colour = "#ff7d7d" if entry.voice_id == "de-AT-IngridNeural" else "#5aaaff"
+    gradient = Image.linear_gradient("L").resize((WIDTH, HEIGHT))
+    canvas = ImageOps.colorize(gradient, navy, blue)
+    draw = ImageDraw.Draw(canvas)
+    draw_block(draw, entry.tagline, 155, 50, paper, bold=True, max_lines=2)
+    draw.rounded_rectangle((310, 1705, 770, 1790), radius=42, fill=gold, outline=paper, width=3)
+    draw_block(draw, HANDLE, 1730, 40, navy, bold=True)
+    draw.rounded_rectangle((68, 680, 1012, 1480), radius=42, fill="#0c101e", outline=colour, width=7)
+    label = entry.article or "Vocabulary"
+    if example_index is not None:
+        label = f"Example {example_index + 1} / 3"
+        draw_block(draw, entry.title, 456, 95, paper, bold=True, max_lines=2)
+    font_size = 43
+    chip_width = draw.textlength(label, font=font(font_size, True)) + 70
+    draw.rounded_rectangle((540 - chip_width / 2, 635, 540 + chip_width / 2, 725), radius=45, fill=colour)
+    draw_block(draw, label, 656, font_size, navy, bold=True)
+    if example_index is None:
+        y = draw_block(draw, entry.word, 812, 145, paper, bold=True, max_lines=2, width=840)
+        draw_block(draw, entry.translation, y + 26, 58, muted, max_lines=3, width=840)
+    else:
+        example = entry.examples[example_index]
+        y = draw_block(draw, example.german, 783, 72, paper, bold=True, max_lines=4, width=840)
+        draw_block(draw, example.translation, y + 32, 51, muted, max_lines=4, width=840)
+    return canvas
+
+
 def make_slide(entry, path, example_index=None):
+    if entry.theme == "notebook":
+        notebook_slide(entry, example_index).save(path)
+        return
     accent = THEMES[entry.article]
     canvas = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
     draw = ImageDraw.Draw(canvas)

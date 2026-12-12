@@ -19,6 +19,13 @@ const batchFailures = document.querySelector("#batch-failures");
 const batchDownload = document.querySelector("#batch-download");
 const batchStorage = "arshams-active-batch";
 const importStorage = "arshams-imported-vocabulary";
+const themeStorage = "arshams-video-theme";
+const youtubePrivacy = document.querySelector("#youtube-privacy");
+const youtubeAuto = document.querySelector("#youtube-auto");
+const youtubeConnect = document.querySelector("#youtube-connect");
+const youtubeDisconnect = document.querySelector("#youtube-disconnect");
+const uploadButtons = Object.fromEntries(["start", "pause", "resume"].map((action) =>
+  [action, document.querySelector(`#youtube-${action}`)]));
 const defaultTagline = "German vocabulary • A1";
 const sample = {
   article: "der",
@@ -38,6 +45,8 @@ let downloadUrl;
 let batchId = localStorage.getItem(batchStorage);
 let batchActive = Boolean(batchId);
 let batchTimer;
+let displayedBatch;
+let youtubeConnected = false;
 
 for (let index = 0; index < 3; index += 1) {
   const part = exampleTemplate.content.cloneNode(true);
@@ -55,6 +64,7 @@ function currentEntry() {
     tagline: fields.get("tagline").trim(),
     voice: voice !== "silent",
     voice_id: voice === "silent" ? "offline" : voice,
+    theme: fields.get("theme"),
     examples: fields.getAll("german").map((german, index) => ({
       german: german.trim(),
       translation: fields.getAll("example-translation")[index].trim(),
@@ -104,7 +114,10 @@ function updatePreview() {
   const article = document.querySelector("#poster-article");
   const word = document.querySelector("#poster-word");
   const translation = document.querySelector("#poster-translation");
-  document.querySelector("#poster").dataset.article = entry.article;
+  const poster = document.querySelector("#poster");
+  poster.dataset.article = entry.article;
+  poster.dataset.theme = entry.theme;
+  poster.dataset.voice = entry.voice_id;
   document.querySelector("#poster-content").dataset.example = Boolean(example);
   document.querySelector("#poster-tagline").textContent = entry.tagline;
   article.textContent = example ? [entry.article, entry.word].filter(Boolean).join(" ") : entry.article;
@@ -139,9 +152,93 @@ async function checked(response) {
   throw new Error(message || `Request failed (${response.status}).`);
 }
 
+function showYouTubeBatch(batch) {
+  const upload = batch?.youtube;
+  document.querySelector("#youtube-auto-label").hidden = !youtubeConnected || !importedEntries.length;
+  document.querySelector("#youtube-settings").hidden = !youtubeConnected || !(importedEntries.length || batch?.download_ready);
+  uploadButtons.start.hidden = !youtubeConnected || !batch?.download_ready || Boolean(upload);
+  uploadButtons.pause.hidden = !upload?.can_pause;
+  uploadButtons.resume.hidden = !upload?.can_resume;
+  document.querySelector("#youtube-studio").hidden = !upload?.uploaded;
+  const message = upload
+    ? `${upload.uploaded} of ${batch.status === "complete" ? batch.done : batch.total} uploaded to ${upload.channel} as ${upload.privacy}. ${upload.message || {
+      complete: "Uploads complete.", disconnected: "Reconnect the same channel.", paused: "Uploads paused.",
+      uploading: "Uploading videos…", waiting: "Waiting to retry.", "waiting for videos": "Waiting for videos to render.",
+    }[upload.status]}`
+    : "";
+  setStatus("#youtube-upload-status", message, upload?.status === "disconnected");
+}
+
+function uploadSettings() {
+  return {
+    privacy: youtubePrivacy.value,
+    title: document.querySelector("#youtube-title").value.trim(),
+    description: document.querySelector("#youtube-description").value.trim(),
+  };
+}
+
+async function youtubeRequest(path, body = {}) {
+  const response = await checked(await fetch(path, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+  }));
+  return response.json();
+}
+
+function showYouTubeConnection(status) {
+  youtubeConnected = Boolean(status.channel);
+  youtubeConnect.textContent = youtubeConnected ? "Reconnect YouTube" : "Connect YouTube";
+  youtubeDisconnect.hidden = !youtubeConnected;
+  document.querySelector("#youtube-setup").hidden = status.configured;
+  const oauth = new URLSearchParams(location.search).get("youtube");
+  if (oauth) history.replaceState(null, "", "/");
+  const message = oauth === "error" ? "Connection failed. Check your Google OAuth settings and try again." : (
+    status.channel ? `Connected to ${status.channel}.` : status.configured
+      ? "Connect your channel to upload batches."
+      : "Set up a Google OAuth client to connect your channel."
+  );
+  setStatus("#youtube-status", message, oauth === "error");
+  showYouTubeBatch(displayedBatch);
+}
+
+youtubeConnect.addEventListener("click", async () => {
+  youtubeConnect.disabled = true;
+  try {
+    const data = await youtubeRequest("/api/youtube/connect");
+    location.assign(data.url);
+  } catch (error) {
+    setStatus("#youtube-status", error.message, true);
+  } finally {
+    youtubeConnect.disabled = false;
+  }
+});
+
+youtubeDisconnect.addEventListener("click", async () => {
+  try {
+    showYouTubeConnection(await youtubeRequest("/api/youtube/disconnect"));
+    if (batchId) pollBatch();
+  } catch (error) {
+    setStatus("#youtube-status", error.message, true);
+  }
+});
+
+for (const [action, button] of Object.entries(uploadButtons)) {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await youtubeRequest(`/api/batches/${batchId}/youtube/${action}`, action === "start" ? uploadSettings() : {});
+      await pollBatch();
+    } catch (error) {
+      setStatus("#youtube-upload-status", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 function showBatch(batch) {
   clearTimeout(batchTimer);
   batchId = batch.id;
+  displayedBatch = batch;
   batchActive = ["queued", "rendering", "packaging"].includes(batch.status);
   localStorage.setItem(batchStorage, batchId);
   batchPanel.hidden = false;
@@ -170,7 +267,12 @@ function showBatch(batch) {
     complete: "Batch finished.", paused: "Batch paused.",
   }[batch.status]);
   setStatus("#batch-status", `${batch.done} of ${batch.total} videos ready. ${detail}`, batch.status === "paused");
-  if (batchActive) batchTimer = setTimeout(pollBatch, 2000);
+  showYouTubeBatch(batch);
+  if (batchActive || batch.youtube?.status === "uploading") {
+    batchTimer = setTimeout(pollBatch, 2000);
+  } else if (batch.youtube?.status === "waiting") {
+    batchTimer = setTimeout(pollBatch, 15000);
+  }
 }
 
 async function pollBatch() {
@@ -203,7 +305,7 @@ async function generateBatch() {
     return;
   }
   if (batchActive) return;
-  const {voice, voice_id, tagline} = currentEntry();
+  const {voice, voice_id, tagline, theme} = currentEntry();
   renderButton.disabled = true;
   retryBatch.disabled = true;
   offlineBatch.disabled = true;
@@ -211,10 +313,16 @@ async function generateBatch() {
   setStatus("#render-status", "");
   setStatus("#batch-status", "Starting batch…");
   try {
-    const entries = importedEntries.map((entry) => ({...entry, voice, voice_id, tagline}));
+    const entries = importedEntries.map((entry) => ({...entry, voice, voice_id, tagline, theme}));
+    const upload_to_youtube = youtubeConnected && youtubeAuto.checked;
     const response = await checked(await fetch("/api/batches", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({entries}),
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entries, upload_to_youtube,
+        ...(upload_to_youtube ? {youtube_settings: uploadSettings()} : {}),
+      }),
     }));
+    youtubeAuto.checked = false;
     showBatch(await response.json());
   } catch (error) {
     renderButton.disabled = false;
@@ -246,6 +354,7 @@ offlineBatch.addEventListener("click", () => resumeBatch(true));
 
 slideButtons.forEach((button) => button.addEventListener("click", () => showSlide(Number(button.dataset.slide))));
 form.addEventListener("input", updatePreview);
+form.elements.theme.addEventListener("change", () => localStorage.setItem(themeStorage, form.elements.theme.value));
 
 document.querySelector("#sample").addEventListener("click", () => {
   imported.selectedIndex = -1;
@@ -263,6 +372,7 @@ importForm.addEventListener("submit", async (event) => {
     const response = await checked(await fetch("/api/import", { method: "POST", body: new FormData(importForm) }));
     const {entries} = await response.json();
     showImportedEntries(entries);
+    showYouTubeBatch(displayedBatch);
     let message = `Imported ${entries.length} ${entries.length === 1 ? "word" : "words"}.`;
     try {
       localStorage.setItem(importStorage, JSON.stringify(entries));
@@ -310,6 +420,8 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
+const savedTheme = localStorage.getItem(themeStorage);
+if (["notebook", "editorial"].includes(savedTheme)) form.elements.theme.value = savedTheme;
 const savedEntries = loadSavedImport();
 if (savedEntries.length) {
   showImportedEntries(savedEntries);
@@ -321,3 +433,6 @@ if (batchId) {
   setStatus("#batch-status", "Checking the previous batch…");
   pollBatch();
 }
+fetch("/api/youtube", {cache: "no-store"})
+  .then(checked).then((response) => response.json()).then(showYouTubeConnection)
+  .catch(() => setStatus("#youtube-status", "Could not check the YouTube connection.", true));

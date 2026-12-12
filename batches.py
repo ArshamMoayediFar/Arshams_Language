@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from importing import MAX_BATCH_ENTRIES
 from renderer import Entry, VoiceUnavailableError, render
+from youtube import UploadSettings
 
 ACTIVE = {"queued", "rendering", "packaging"}
 logger = logging.getLogger(__name__)
@@ -22,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 class BatchRequest(BaseModel):
     entries: list[Entry] = Field(min_length=1, max_length=MAX_BATCH_ENTRIES)
+    upload_to_youtube: bool = False
+    youtube_settings: UploadSettings = Field(default_factory=UploadSettings)
 
 
 class BatchRetry(BaseModel):

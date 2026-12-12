@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6f2e7">
   <title>Arsham’s Language Studio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b38c5'/%3E%3Cpath d='M9 23 16 8l7 15M12 18h8' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/studio.js?v=batch-import" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v=themes-youtube">
+  <script src="/static/studio.js?v=themes-youtube" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -72,6 +72,12 @@
               <label>Translation <small>optional</small><input name="example-translation" maxlength="180" placeholder="Add a translation" dir="auto"></label>
             </fieldset>
           </template>
+          <label>Video theme
+            <select id="theme" name="theme">
+              <option value="notebook">Notebook Dialogue · navy and gold</option>
+              <option value="editorial">Mint Editorial · mint and terracotta</option>
+            </select>
+          </label>
           <div class="export">
             <label class="voice-choice">Narration voice
               <select name="voice_id" aria-describedby="voice-help">
@@ -103,6 +109,37 @@
               <a class="download" id="batch-download" download hidden>Download batch ZIP</a>
             </div>
           </section>
+          <section class="batch-panel" aria-labelledby="youtube-heading">
+            <h3 id="youtube-heading">YouTube uploads</h3>
+            <p id="youtube-status" class="message" role="status">Checking YouTube connection…</p>
+            <div class="batch-actions">
+              <button type="button" class="secondary" id="youtube-connect">Connect YouTube</button>
+              <button type="button" class="secondary" id="youtube-disconnect" hidden>Disconnect</button>
+              <a class="download" href="https://github.com/ArshamMoayediFar/Arshams_Language#connect-youtube" target="_blank" rel="noopener" id="youtube-setup" hidden>Google OAuth setup</a>
+            </div>
+            <label id="youtube-auto-label" hidden>
+              <input type="checkbox" id="youtube-auto"> Upload this batch to YouTube after rendering
+            </label>
+            <fieldset id="youtube-settings" class="upload-settings" hidden>
+              <legend>Upload settings</legend>
+              <label>Visibility <select id="youtube-privacy">
+                <option value="private">Private</option>
+                <option value="unlisted">Unlisted</option>
+                <option value="public">Public</option>
+              </select></label>
+              <label>Video title <small>Use {word} for the German word and its article</small>
+                <input id="youtube-title" maxlength="100" value="{word} | German Vocabulary #Shorts">
+              </label>
+              <label>Description <textarea id="youtube-description" maxlength="1250" rows="2"></textarea></label>
+            </fieldset>
+            <p id="youtube-upload-status" class="message" role="status" hidden></p>
+            <div class="batch-actions">
+              <button type="button" class="secondary" id="youtube-start" hidden>Upload finished batch</button>
+              <button type="button" class="secondary" id="youtube-pause" hidden>Pause uploads</button>
+              <button type="button" class="secondary" id="youtube-resume" hidden>Resume uploads</button>
+              <a class="download" href="https://studio.youtube.com/" target="_blank" rel="noopener" id="youtube-studio" hidden>Open YouTube Studio</a>
+            </div>
+          </section>
         </form>
       </section>
 
@@ -112,7 +149,7 @@
           <span>9:16 · 1080 × 1920</span>
         </header>
         <div class="stage">
-          <div class="poster" id="poster" data-article="der">
+          <div class="poster" id="poster" data-article="der" data-theme="notebook">
             <div class="poster-frame">
               <p class="poster-tagline" id="poster-tagline"></p>
               <div class="poster-content" id="poster-content">
